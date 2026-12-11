@@ -1,0 +1,27 @@
+# TrkA vs TrkB/TrkC paralogue counterselection (Supplementary Fig. 7)
+target_name: trka_bc
+target_sequence: VSFPASVQLHTAVEMHHWCIPFSVDGQPAPSLRWLFNGSVLNETSFIFTEFLEPAANETVRHGCLRLNQPTHVNNGNYTLLAANPFGQASASIMAAFMDNP
+initial_csv: ${SCALE_ASSETS}/trka_bc/initial_pool.csv
+af3_structure_dir: ${SCALE_ASSETS}/trka_bc/af3_structures
+af3_target_msa_dir: ${SCALE_ASSETS}/target_msa_cache
+calculate_rmsd: false
+n_iterations: 15
+mutants_per_round: 5
+top_n_for_sampling: 15
+metric_weights:
+  i_ptm: 1.0
+  plddt: 0.0
+  pae_intra: 0.0
+  pae_inter: 0.0
+  con_intra: 0.0
+  con_inter: 0.0
+  l_rmsd: 0.0
+  nll: 0.0
+selectivity:
+  target_name: TRKC
+  target_sequence: TVYYPPRVVSLEEPELRLEHCIEFVVRGNPPPTLHWLHNGQPLRESKIIHVEYYQEGEISEGCLLFNKPTHYNNGNYTLIAKNPLGTANQTINGHFLKEPFPEST
+  off_targets:
+    TRKB: VHFAPTITFLESPTSDHHWCIPFTVKGNPKPALQWFYNGAILNESKYICTKIHVTNHTEYHGCLQLDNPTHMNNGDYTLIAKNEYGKDEKQISAHFMGWPGID
+    TRKC: TVYYPPRVVSLEEPELRLEHCIEFVVRGNPPPTLHWLHNGQPLRESKIIHVEYYQEGEISEGCLLFNKPTHYNNGNYTLIAKNPLGTANQTINGHFLKEPFPEST
+  penalty: 2.5
+  off_target_threshold: 0.40

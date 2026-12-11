@@ -1,0 +1,23 @@
+# MYBL2 peptide redesign target (PDB 6C48, LIN9-LIN52 MuvB complex; 22-aa peptide)
+target_name: myb
+target_sequence: RDDIDMLKELGSLTTANLMEKVRGLQNLAYQLGLDESREMTRGKFLNILEKPKK
+reference_structures_dir: ${SCALE_ASSETS}/mybl2/reference_backbones
+af3_structure_dir: ${SCALE_ASSETS}/mybl2/af3_structures
+af3_target_msa_dir: ${SCALE_ASSETS}/target_msa_cache
+initial_csv: ${SCALE_ASSETS}/mybl2/initial_pool.csv
+n_iterations: 15
+mutants_per_round: 30
+top_n_for_sampling: 30
+calculate_rmsd: true
+af3_thresholds:
+  binder_side_iptm: 0.87
+  min_pae_interaction: 2.0
+  i_ptm: null
+  l_rmsd: null
+injection_enabled: false
+injection_interval: 3
+n_seqs_to_inject: 50
+injection_sources:
+  proteinmpnn_batch:
+    type: proteinmpnn_batch
+    path: ${SCALE_ASSETS}/mybl2/injection_pool

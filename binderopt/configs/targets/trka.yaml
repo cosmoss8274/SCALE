@@ -1,0 +1,17 @@
+# TrkA benchmark target (PDB 1WWW, chain X:282-382; NGF-binding domain; 90-aa binders)
+target_name: trka
+target_sequence: VSFPASVQLHTAVEMHHWCIPFSVDGQPAPSLRWLFNGSVLNETSFIFTEFLEPAANETVRHGCLRLNQPTHVNNGNYTLLAANPFGQASASIMAAFMDNP
+initial_csv: ${SCALE_ASSETS}/trka/initial_pool.csv
+af3_structure_dir: ${SCALE_ASSETS}/trka/af3_structures
+af3_target_msa_dir: ${SCALE_ASSETS}/target_msa_cache
+reference_structures_dir: ${SCALE_ASSETS}/trka/reference_backbones
+calculate_rmsd: false
+n_iterations: 15
+mutants_per_round: 30
+top_n_for_sampling: 30
+af3_thresholds:
+  i_ptm: 0.80
+  min_pae_interaction: 1.5
+  l_rmsd: null
+metric_weights:
+  nll: -25.0

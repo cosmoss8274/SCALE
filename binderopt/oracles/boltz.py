@@ -1,0 +1,265 @@
+"""Boltz-2 command-line oracle for receptor–binder complexes."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+
+from ..af3_interface import StructureEvaluator
+from .metrics import RESIDUE_METRICS, normalise, validate_residue_metrics
+from .registry import register_oracle
+
+RECEPTOR_CHAIN, BINDER_CHAIN = "0", "1"
+
+
+def _installed_version(executable: str) -> str:
+    """Return the installed Boltz package version."""
+    try:
+        from importlib.metadata import PackageNotFoundError, version
+
+        return "boltz-%s" % version("boltz")
+    except PackageNotFoundError:
+        return "boltz2-cli"
+
+
+class Boltz2Oracle(StructureEvaluator):
+    """Predict binder-receptor complexes with Boltz-2."""
+
+    oracle_version = "boltz2-cli"
+
+    def __init__(
+        self,
+        target_sequence: str,
+        work_dir: Optional[str] = None,
+        executable: str = "boltz",
+        msa_path: Optional[str] = None,
+        use_msa_server: bool = False,
+        diffusion_samples: int = 1,
+        recycling_steps: int = 3,
+        use_potentials: bool = False,
+        devices: int = 1,
+        accelerator: str = "gpu",
+        extra_args: Optional[List[str]] = None,
+        timeout_s: int = 3600,
+    ):
+        if shutil.which(executable) is None:
+            raise FileNotFoundError(
+                "%r not found on PATH; install with `pip install boltz`" % executable
+            )
+        if msa_path and use_msa_server:
+            raise ValueError(
+                "pass either msa_path (your own A3M) or use_msa_server (fetch one), not both"
+            )
+        self.target_sequence = target_sequence
+        self.executable = executable
+        self.msa_path = msa_path
+        self.use_msa_server = use_msa_server
+        self.diffusion_samples = diffusion_samples
+        self.recycling_steps = recycling_steps
+        self.use_potentials = use_potentials
+        self.devices = devices
+        self.accelerator = accelerator
+        self.extra_args = list(extra_args or [])
+        self.timeout_s = timeout_s
+        self._tmp = work_dir is None
+        self.work_dir = Path(work_dir or tempfile.mkdtemp(prefix="boltz_oracle_"))
+        self.work_dir.mkdir(parents=True, exist_ok=True)
+        self.oracle_version = _installed_version(executable)
+
+    # -- input ------------------------------------------------------------------
+    def _write_yaml(self, binder_sequence: str, name: str) -> Path:
+        doc = [
+            "version: 1",
+            "sequences:",
+            "  - protein:",
+            "      id: A",
+            "      sequence: %s" % self.target_sequence,
+        ]
+        if not self.use_msa_server:
+            doc.append("      msa: %s" % (self.msa_path or "empty"))
+        doc += [
+            "  - protein:",
+            "      id: B",
+            "      sequence: %s" % binder_sequence,
+            "      msa: empty",
+            "",
+        ]
+        path = self.work_dir / ("%s.yaml" % name)
+        path.write_text("\n".join(doc))
+        return path
+
+    # -- output -----------------------------------------------------------------
+    @staticmethod
+    def _load_pae(pae_npz: Path, n_receptor: int) -> np.ndarray:
+        """The full token-by-token PAE matrix, checked against the receptor length."""
+        with np.load(pae_npz) as handle:
+            pae = handle[handle.files[0]]
+        pae = np.asarray(pae, dtype=float)
+        if pae.ndim == 3:
+            pae = pae[0]
+        if pae.shape[0] <= n_receptor:
+            raise ValueError(
+                "PAE matrix %s smaller than the receptor (%d)" % (pae.shape, n_receptor)
+            )
+        return pae
+
+    @staticmethod
+    def _min_interface_pae(pae: np.ndarray, n_receptor: int) -> float:
+        """Smallest cross-chain PAE, the analogue of AF3's ``chain_pair_pae_min``."""
+        cross = np.concatenate(
+            [
+                pae[:n_receptor, n_receptor:].ravel(),
+                pae[n_receptor:, :n_receptor].ravel(),
+            ]
+        )
+        return float(cross.min())
+
+    @staticmethod
+    def _residue_pae(pae: np.ndarray, n_receptor: int) -> Dict[str, np.ndarray]:
+        """Per-binder-residue interface and packing PAE, in Angstrom."""
+        to_receptor = pae[n_receptor:, :n_receptor].mean(axis=1)
+        from_receptor = pae[:n_receptor, n_receptor:].mean(axis=0)
+        return {
+            "pae_inter": (to_receptor + from_receptor) / 2.0,
+            "pae_intra": pae[n_receptor:, n_receptor:].mean(axis=1),
+        }
+
+    @staticmethod
+    def _residue_plddt(plddt_npz: Path, n_receptor: int) -> np.ndarray:
+        """Per-binder-residue pLDDT. Boltz writes 0-1, which is the contract's scale."""
+        with np.load(plddt_npz) as handle:
+            plddt = np.asarray(handle[handle.files[0]], dtype=float)
+        if plddt.ndim == 2:
+            plddt = plddt[0]
+        return plddt[n_receptor:]
+
+    def _collect_residue_metrics(
+        self, pred_dir: Path, pae: Optional[np.ndarray], n_receptor: int
+    ) -> Dict[str, List[float]]:
+        """Return per-binder-residue pLDDT and PAE arrays, or an empty dict if absent."""
+        residue: Dict[str, np.ndarray] = {}
+        if pae is not None:
+            residue.update(self._residue_pae(pae, n_receptor))
+        plddt_files = sorted(pred_dir.glob("plddt_*_model_0.npz"))
+        if plddt_files:
+            residue["plddt"] = self._residue_plddt(plddt_files[0], n_receptor)
+        if not residue:
+            return {}
+        validate_residue_metrics(residue, where="Boltz2Oracle")
+        return {k: [float(v) for v in a] for k, a in residue.items()}
+
+    def _collect(self, out_dir: Path, name: str) -> Dict:
+        pred_dir = out_dir / "predictions" / name
+        conf_files = sorted(pred_dir.glob("confidence_*_model_0.json"))
+        if not conf_files:
+            raise FileNotFoundError("no confidence JSON under %s" % pred_dir)
+        conf = json.loads(conf_files[0].read_text())
+
+        n_receptor = len(self.target_sequence)
+        pae_files = sorted(pred_dir.glob("pae_*_model_0.npz"))
+        if pae_files:
+            pae = self._load_pae(pae_files[0], n_receptor)
+            min_pae = self._min_interface_pae(pae, n_receptor)
+        else:
+            pae = None
+            min_pae = float("nan")
+
+        structures = sorted(pred_dir.glob("*_model_0.cif"))
+        pair = conf.get("pair_chains_iptm", {})
+        pairwise = pair.get(RECEPTOR_CHAIN, {}).get(BINDER_CHAIN)
+        return normalise(
+            {
+                "i_ptm": pairwise if pairwise is not None else conf.get("iptm"),
+                "ptm_binder": conf.get("chains_ptm", {}).get(BINDER_CHAIN),
+                "min_pae_interaction": min_pae,
+                "complex_iptm": float(conf.get("iptm", float("nan"))),
+                "complex_ptm": float(conf.get("ptm", float("nan"))),
+                "complex_plddt": float(conf.get("complex_plddt", float("nan"))),
+                "confidence_score": float(conf.get("confidence_score", float("nan"))),
+                RESIDUE_METRICS: self._collect_residue_metrics(
+                    pred_dir, pae, n_receptor
+                ),
+            },
+            oracle="boltz2",
+            oracle_version=self.oracle_version,
+            structure_file=str(structures[0]) if structures else None,
+        )
+
+    def predict(
+        self,
+        binder_sequence: str,
+        sequence_id: Optional[str] = None,
+        save_structure: bool = False,
+        structure_dir: Optional[str] = None,
+        **kwargs,
+    ) -> Tuple[float, Dict]:
+        """Predict a receptor-binder complex with Boltz-2."""
+        name = sequence_id or (
+            "binder_%s" % hashlib.sha256(binder_sequence.encode()).hexdigest()[:16]
+        )
+        yaml_path = self._write_yaml(binder_sequence, name)
+        out_dir = self.work_dir / ("out_%s" % name)
+        cmd = [
+            self.executable,
+            "predict",
+            str(yaml_path),
+            "--out_dir",
+            str(out_dir),
+            "--output_format",
+            "mmcif",
+            "--diffusion_samples",
+            str(self.diffusion_samples),
+            "--recycling_steps",
+            str(self.recycling_steps),
+            "--accelerator",
+            self.accelerator,
+            "--devices",
+            str(self.devices),
+            "--write_full_pae",
+        ]
+        if self.use_potentials:
+            cmd.append("--use_potentials")
+        if self.use_msa_server:
+            cmd.append("--use_msa_server")
+        cmd += self.extra_args
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=self.timeout_s
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(
+                "boltz predict failed (%d): %s" % (proc.returncode, proc.stderr[-800:])
+            )
+        metrics = self._collect(
+            (
+                out_dir / ("boltz_results_%s" % name)
+                if (out_dir / ("boltz_results_%s" % name)).exists()
+                else out_dir
+            ),
+            name,
+        )
+
+        if save_structure and structure_dir and metrics.get("structure_file"):
+            dest_dir = Path(structure_dir)
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            src = Path(metrics["structure_file"])
+            dest = dest_dir / ("%s%s" % (name, src.suffix))
+            shutil.copyfile(src, dest)
+            metrics["structure_file"] = str(dest)
+
+        return metrics["i_ptm"], metrics
+
+    def cleanup(self) -> None:
+        if self._tmp and self.work_dir.exists():
+            shutil.rmtree(self.work_dir, ignore_errors=True)
+
+
+@register_oracle("boltz2")
+def _build_boltz2(**kwargs) -> Boltz2Oracle:
+    return Boltz2Oracle(**kwargs)

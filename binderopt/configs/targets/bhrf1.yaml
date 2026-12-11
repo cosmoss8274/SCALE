@@ -1,0 +1,18 @@
+# BHRF1 benchmark target (PDB 2WH6, chain A:2-158; BH3 helical groove; 100-aa binders)
+target_name: bhrf1
+target_sequence: GSHHHHHHSQDPMAYSTREILLALCIRDSRVHGNGTLHPVLELAARETPLRLSPEDTVVLRYHVLLEEIIERNSETFTETWNRFITHTEHVDLDFNSVFLEIFHRGDPSLGRALAWMAWCMHACRTLCCNQSTPYYVVDLSVRGMLEASEGLDGWIH
+af3_structure_dir: ${SCALE_ASSETS}/bhrf1/af3_structures
+af3_target_msa_dir: ${SCALE_ASSETS}/target_msa_cache
+reference_structures_dir: ${SCALE_ASSETS}/bhrf1/reference_backbones
+calculate_rmsd: false
+initial_csv: ${SCALE_ASSETS}/bhrf1/initial_pool.csv
+n_iterations: 15
+mutants_per_round: 30
+top_n_for_sampling: 30
+af3_thresholds:
+  ptm_binder: 0.85
+  min_pae_interaction: 1.5
+  i_ptm: null
+  l_rmsd: null
+metric_weights:
+  nll: -25.0

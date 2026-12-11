@@ -1,0 +1,17 @@
+# SARS-CoV-2 RBD benchmark target (PDB 6M0J, chain E:333-526; ACE2 site; 100-aa binders)
+target_name: sc2rbd
+target_sequence: TNLCPFGEVFNATRFASVYAWNRKRISNCVADYSVLYNSASFSTFKCYGVSPTKLNDLCFTNVYADSFVIRGDEVRQIAPGQTGKIADYNYKLPDDFTGCVIAWNSNNLDSKVGGNYNYLYRLFRKSNLKPFERDISTEIYQAGSTPCNGVEGFNCYFPLQSYGFQPTNGVGYQPYRVVVLSFELLHAPATVCG
+initial_csv: ${SCALE_ASSETS}/sc2rbd/initial_pool.csv
+af3_structure_dir: ${SCALE_ASSETS}/sc2rbd/af3_structures
+af3_target_msa_dir: ${SCALE_ASSETS}/target_msa_cache
+reference_structures_dir: ${SCALE_ASSETS}/sc2rbd/reference_backbones
+calculate_rmsd: false
+n_iterations: 15
+mutants_per_round: 30
+top_n_for_sampling: 30
+af3_thresholds:
+  i_ptm: 0.70
+  min_pae_interaction: 2.0
+  l_rmsd: null
+metric_weights:
+  nll: -30.0

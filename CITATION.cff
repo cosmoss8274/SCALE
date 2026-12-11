@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use SCALE in your research, please cite the accompanying manuscript."
+title: "Fine-grained learning of structure-grounded fitness landscapes enables sample-efficient protein optimization"
+version: "1.0.0"
+license: MIT
+repository-code: "https://github.com/cosmoss8274/SCALE"
+authors:
+  - family-names: Chai
+    given-names: Yi
+    affiliation: "Cancer Science Institute of Singapore & Yong Loo Lin School of Medicine, National University of Singapore"
+  - family-names: Wang
+    given-names: Junlan
+    affiliation: "Department of Biological Sciences, National University of Singapore"
+  - family-names: Zhu
+    given-names: Haoyu
+    affiliation: "Department of Biological Sciences, National University of Singapore"
+  - family-names: Zhang
+    given-names: Yang
+    affiliation: "Cancer Science Institute of Singapore & National University of Singapore"
+  - family-names: Hu
+    given-names: Chunyi
+    affiliation: "Department of Biological Sciences, National University of Singapore"
+  - family-names: Li
+    given-names: Yang
+    affiliation: "Cancer Science Institute of Singapore, National University of Singapore"
